@@ -7,23 +7,83 @@
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <!-- Camadas: virar (cabeça) > respirar (CSS contínuo) > pular (CSS ao começar a falar) > poses (imagens) -->
-  <div id="virar"><div id="respirar"><div id="pular"><div id="poses"></div></div></div></div>
+<main id="app">
 
-  <!-- Painel de calibragem: só aparece com ?debug=true -->
-  <aside id="debug" hidden>
-    <strong>Calibragem</strong>
-    <button id="btnMic" type="button">Ligar microfone</button>
-    <div id="medidor"><div id="nivel"></div><div id="limiar"></div></div>
-    <label>Sensibilidade (volume mínimo): <b id="sensVal"></b>
-      <input id="sens" type="range" min="0" max="100" style="width:100%">
-    </label>
-    <label>Avatar <select id="avatarSel"></select></label>
-    <label><input id="puloChk" type="checkbox"> Pulo ao começar a falar</label>
-    <button id="btnUrl" type="button">Copiar URL para o OBS</button>
-    <p id="status"></p>
-  </aside>
+  <!-- Cartão único: prévia à esquerda | calibragem à direita (só aparece fora do modo limpo do OBS) -->
+  <section id="cartao">
+    <div id="previa">
+      <span id="rotuloPrevia">Prévia</span>
+      <!-- Camadas: virar (cabeça) > respirar (CSS contínuo) > pular (CSS ao começar a falar) > poses (imagens) -->
+      <div id="virar"><div id="respirar"><div id="pular"><div id="poses"></div></div></div></div>
+    </div>
 
-  <script src="./script.js"></script>
+    <aside id="debug">
+      <strong>Calibragem</strong>
+      <button id="btnMic" type="button">Ligar microfone</button>
+      <div id="medidor"><div id="nivel"></div><div id="limiar"></div></div>
+      <label>Sensibilidade (volume mínimo): <b id="sensVal"></b>
+        <input id="sens" type="range" min="0" max="100">
+      </label>
+      <label>Avatar <select id="avatarSel"></select></label>
+      <label class="linha"><input id="puloChk" type="checkbox"> Pulo ao começar a falar</label>
+      <button id="btnUrl" type="button">Copiar URL para o OBS</button>
+      <p id="status"></p>
+    </aside>
+  </section>
+
+  <!-- Guia com abas. Os prints entram sozinhos: salve o arquivo em ./assets/guia/ com o nome indicado -->
+  <section id="guia">
+    <h2>Como fazer funcionar</h2>
+    <div id="abas" role="tablist">
+      <button type="button" data-aba="guia-obs" class="ativa">1. Atalho no OBS</button>
+      <button type="button" data-aba="site">2. Configurar no site</button>
+      <button type="button" data-aba="colocar">3. Colocar no OBS</button>
+      <button type="button" data-aba="erros">Problemas comuns</button>
+    </div>
+
+    <div class="aba ativa" id="aba-guia-obs">
+      <ol>
+        <li>Feche o OBS completamente.
+          <div class="print" data-img="obs-1.png">Print: obs-1.png</div></li>
+        <li>Clique com o botão direito no atalho do OBS e abra <b>Propriedades</b>.
+          <div class="print" data-img="obs-2.png">Print: obs-2.png</div></li>
+        <li>Na aba <b>Atalho</b>, no campo <b>Destino</b>, deixe um espaço após as aspas do executável e cole <code>--use-fake-ui-for-media-stream</code>.
+          <div class="print" data-img="obs-3.png">Print: obs-3.png</div></li>
+        <li>Clique em <b>Aplicar</b> e <b>OK</b>, e abra o OBS por esse atalho.
+          <div class="print" data-img="obs-4.png">Print: obs-4.png</div></li>
+      </ol>
+    </div>
+
+    <div class="aba" id="aba-site">
+      <ol>
+        <li>Clique em <b>Ligar microfone</b> e permita o acesso ao áudio no navegador.
+          <div class="print" data-img="site-1.png">Print: site-1.png</div></li>
+        <li>Fale e veja a barra de volume. Ajuste a <b>sensibilidade</b> até a boca abrir só com a sua voz.
+          <div class="print" data-img="site-2.png">Print: site-2.png</div></li>
+        <li>Escolha o <b>avatar</b> e confira como ele fica na prévia ao lado.
+          <div class="print" data-img="site-3.png">Print: site-3.png</div></li>
+      </ol>
+    </div>
+
+    <div class="aba" id="aba-colocar">
+        <ol>
+          <li>Clique em <b>Copiar URL para o OBS</b>.</li>
+          <li>No OBS, em <b>Fontes</b>, clique em <b>+ → Navegador</b> e cole a URL.
+            <div class="print" data-img="obs-5.png">Print: obs-5.png</div></li>
+          <li>Defina largura e altura que caibam o avatar (por exemplo, 800 × 1000) e clique em <b>OK</b>.
+            <div class="print" data-img="obs-6.png">Print: obs-6.png</div></li>
+          <li>Se mudar algo, clique com o botão direito na fonte e escolha <b>Atualizar cache do navegador atual</b>.</li>
+        </ol>
+      </div>
+
+    <div class="aba" id="aba-erros">
+      <ul>
+        <li><b>Permission denied:</b> o OBS não foi aberto pelo atalho com <code>--use-fake-ui-for-media-stream</code>, ou a permissão foi bloqueada no navegador.</li>
+        <li><b>Imagem não aparece:</b> confira os nomes e as pastas em <code>assets</code>. No GitHub Pages, maiúsculas e minúsculas importam.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script src="./script.js"></script>
 </body>
 </html>
