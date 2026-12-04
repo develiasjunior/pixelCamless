@@ -19,7 +19,14 @@
 
     <aside id="debug">
       <strong>Calibragem</strong>
-      <button id="btnMic" type="button">Ligar microfone</button>
+      <button id="btnMic" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
+          <line id="micRisco" x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+        <span id="micTexto">Microfone desligado</span>
+      </button>
+      <label>Microfone <select id="micSel" disabled><option>Ligue o microfone para listar</option></select></label>
       <div id="medidor"><div id="nivel"></div><div id="limiar"></div></div>
       <label>Sensibilidade (volume mínimo): <b id="sensVal"></b>
         <input id="sens" type="range" min="0" max="100">
@@ -47,7 +54,7 @@
           <div class="print" data-img="obs-1.png">Print: obs-1.png</div></li>
         <li>Clique com o botão direito no atalho do OBS e abra <b>Propriedades</b>.
           <div class="print" data-img="obs-2.png">Print: obs-2.png</div></li>
-        <li>Na aba <b>Atalho</b>, no campo <b>Destino</b>, deixe um espaço após as aspas do executável e cole <code>--use-fake-ui-for-media-stream</code>.
+        <li>Na aba <b>Atalho</b>, no campo <b>Destino</b>, deixe um espaço após as aspas do executável e cole o seguinte comando: <code>--use-fake-ui-for-media-stream</code>
           <div class="print" data-img="obs-3.png">Print: obs-3.png</div></li>
         <li>Clique em <b>Aplicar</b> e <b>OK</b>, e abra o OBS por esse atalho.
           <div class="print" data-img="obs-4.png">Print: obs-4.png</div></li>

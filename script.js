@@ -99,21 +99,44 @@ function virarCabeca() {
   setTimeout(() => { raiz.setProperty('--giro', '0deg'); raiz.setProperty('--deslize', '0'); }, 1500 + Math.random() * 1500);
 }
 
-/* ============ 5) ÁUDIO: microfone via Web Audio API (nível de 0 a 100) ============ */
+/* ============ 5) ÁUDIO: microfone via Web Audio API (nível de 0 a 100) ============
+   O AudioContext e o AnalyserNode são criados UMA vez. Para trocar de microfone, só trocamos a "fonte"
+   que alimenta o analisador, então o medidor de volume nunca quebra. */
 class MicrofoneAnalisador {
-  async iniciar() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    this.stream = stream;
-    this.nome = stream.getAudioTracks()[0]?.label || 'microfone padrão';
+  async iniciar(deviceId) {
     this.ctx = new AudioContext();
-    this.ctx.resume();
     this.analisador = this.ctx.createAnalyser();
     this.analisador.fftSize = 1024;
-    this.ctx.createMediaStreamSource(stream).connect(this.analisador);
     this.buffer = new Float32Array(this.analisador.fftSize);
-    addEventListener('click', () => this.ctx.resume());     // alguns navegadores só liberam o áudio após um clique
+    this.aoClicar = () => this.ctx.resume();                // alguns navegadores só liberam o áudio após um clique
+    addEventListener('click', this.aoClicar);
+    try { await this.conectar(deviceId); }
+    catch (err) { this.parar(); throw err; }                // falhou: limpa tudo e avisa quem chamou
   }
-  parar() { this.stream.getTracks().forEach((t) => t.stop()); this.ctx.close(); }
+  // Liga (ou troca) o microfone. Pede o novo ANTES de soltar o antigo: se falhar, o antigo continua funcionando.
+  async conectar(deviceId) {
+    const audio = deviceId ? { deviceId: { exact: deviceId } } : true;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    this.soltar();
+    this.stream = stream;
+    const faixa = stream.getAudioTracks()[0];
+    this.nome = faixa?.label || 'microfone padrão';
+    this.idAtual = faixa?.getSettings().deviceId || deviceId || '';
+    this.origem = this.ctx.createMediaStreamSource(stream);
+    this.origem.connect(this.analisador);
+    if (faixa) faixa.onended = () => this.aoDesconectar && this.aoDesconectar();   // o aparelho foi desplugado
+    this.ctx.resume();
+  }
+  soltar() {                                                 // desliga só o microfone, mantém o analisador
+    if (this.origem) this.origem.disconnect();
+    if (this.stream) this.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+    this.origem = this.stream = null;
+  }
+  parar() {
+    this.soltar();
+    removeEventListener('click', this.aoClicar);
+    this.ctx.close();
+  }
   nivel() {
     this.analisador.getFloatTimeDomainData(this.buffer);
     let soma = 0;
@@ -123,17 +146,99 @@ class MicrofoneAnalisador {
   }
 }
 
-let fonte = null;
+/* Microfone escolhido, guardado no localStorage (o try/catch evita erro se o navegador bloquear o armazenamento) */
+const CHAVE_MIC = 'batataTuber.microfoneId';
+const guardado = {
+  ler()    { try { return localStorage.getItem(CHAVE_MIC); } catch (e) { return null; } },
+  salvar(id) { try { localStorage.setItem(CHAVE_MIC, id); } catch (e) {} },
+  limpar() { try { localStorage.removeItem(CHAVE_MIC); } catch (e) {} }
+};
+
+let fonte = null, ocupado = false;                           // ocupado = está no meio de ligar (evita clique duplo)
+
+function mostrarStatus(texto) { if (config.debug) $('status').textContent = texto; }
+
+function atualizarBotaoMic(texto) {
+  if (!config.debug) return;
+  const ligado = !!fonte;
+  $('btnMic').classList.toggle('ligado', ligado);
+  $('btnMic').setAttribute('aria-pressed', ligado);
+  $('micTexto').textContent = texto || (ligado ? 'Microfone ligado' : 'Microfone desligado');
+  $('micSel').disabled = !ligado;
+}
+
+// Os nomes dos aparelhos só aparecem depois que o usuário libera o microfone; por isso listamos depois de ligar
+async function atualizarListaMics() {
+  if (!config.debug || !fonte) return;
+  const sel = $('micSel');
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  sel.replaceChildren();
+  mics.forEach((d, i) => sel.add(new Option(d.label || 'Microfone ' + (i + 1), d.deviceId)));
+  if (fonte) sel.value = fonte.idAtual;
+  if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+}
+
 async function ligarAudio() {
-  if (fonte) { if (fonte.ctx) fonte.ctx.resume(); return; }   // já ligado: só destrava o áudio se estiver pausado
+  if (fonte) { fonte.ctx.resume(); return; }                 // já ligado: só destrava o áudio se estiver pausado
+  if (ocupado) return;
+  ocupado = true;
+  atualizarBotaoMic('Ligando…');
+  const id = guardado.ler();
   try {
-    const nova = new MicrofoneAnalisador();
-    await nova.iniciar();
-    fonte = nova;   // só vale depois de pronta (antes disso ainda não existe volume para ler)
-    if (config.debug) $('status').textContent = 'Ouvindo: ' + (fonte.nome || 'microfone padrão') + '. Fale e veja a barra.';
+    let nova = new MicrofoneAnalisador();
+    try { await nova.iniciar(id); }
+    catch (err) {
+      // o microfone salvo não existe mais (desconectado/trocado): esquece ele e tenta o padrão
+      if (id && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+        guardado.limpar();
+        aviso('O microfone salvo não está conectado. Usando o padrão.');
+        nova = new MicrofoneAnalisador();
+        await nova.iniciar(null);
+      } else throw err;
+    }
+    nova.aoDesconectar = tratarDesconexao;
+    fonte = nova;                                            // só vale depois de pronta
+    mostrarStatus('Ouvindo: ' + fonte.nome + '. Fale e veja a barra.');
+    atualizarListaMics();
   } catch (err) {
     fonte = null;
-    aviso('áudio indisponível: ' + err.message);          // falha silenciosa: a batata continua viva
+    aviso('áudio indisponível: ' + err.message);             // falha silenciosa: a batata continua viva
+  } finally {
+    ocupado = false;
+    atualizarBotaoMic();
+  }
+}
+
+function desligarAudio() {
+  if (!fonte) return;
+  fonte.parar();
+  fonte = null;
+  atualizarBotaoMic();
+  mostrarStatus('Microfone desligado.');
+}
+
+async function trocarMic(id) {
+  if (!fonte) return;
+  try {
+    await fonte.conectar(id);                                // mesmo AudioContext e analisador: o medidor segue funcionando
+    guardado.salvar(id);
+    mostrarStatus('Ouvindo: ' + fonte.nome);
+  } catch (err) {
+    aviso('não consegui trocar de microfone: ' + err.message);
+    atualizarListaMics();                                    // volta o seletor para o microfone que continua ativo
+  }
+}
+
+async function tratarDesconexao() {                          // o microfone em uso foi desplugado
+  if (!fonte) return;
+  try {
+    await fonte.conectar(null);                              // tenta o microfone padrão
+    guardado.limpar();
+    mostrarStatus('Microfone desconectado. Voltei para o padrão: ' + fonte.nome);
+    atualizarListaMics();
+  } catch (err) {
+    desligarAudio();
+    aviso('microfone desconectado e nenhum outro disponível.');
   }
 }
 
@@ -165,7 +270,10 @@ function iniciarDebug() {
   $('avatarSel').addEventListener('change', (e) => montarAvatar(e.target.value));
   $('puloChk').checked = config.pulo;
   $('puloChk').addEventListener('change', (e) => { config.pulo = e.target.checked; });
-  $('btnMic').addEventListener('click', ligarAudio);
+  atualizarBotaoMic();
+  $('btnMic').addEventListener('click', () => (fonte ? desligarAudio() : ligarAudio()));   // um botão só: liga e desliga
+  $('micSel').addEventListener('change', (e) => trocarMic(e.target.value));
+  navigator.mediaDevices.addEventListener('devicechange', atualizarListaMics);   // plugou/desplugou um aparelho
   $('btnUrl').addEventListener('click', async () => {
     const q = new URLSearchParams({ avatar: config.avatar, sensibilidade: config.sensibilidade, pulo: config.pulo, debug: 'false' });   // a URL do OBS já esconde o painel
     const url = location.href.split(/[?#]/)[0] + '?' + q;
