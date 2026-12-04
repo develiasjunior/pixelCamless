@@ -1,0 +1,230 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+
+/* ============ 1) CONFIGURAÇÃO PELA URL (?sensibilidade=30&pulo=false&debug=true ...) ============ */
+const params = new URLSearchParams(location.search);
+const numero = (nome, padrao) => { const v = parseFloat(params.get(nome)); return Number.isFinite(v) ? v : padrao; };
+const booleano = (nome, padrao) => (params.has(nome) ? params.get(nome) !== 'false' : padrao);
+
+const config = {
+  sensibilidade: numero('sensibilidade', 35),   // volume mínimo (0 a 100) para a boca abrir: menor = mais sensível
+  pulo: booleano('pulo', true),                 // salto ao começar a falar
+  debug: booleano('debug', true),               // painel de calibragem (use ?debug=false para esconder, como no OBS)
+  avatar: params.get('avatar') || 'cenoura',
+  fonte: params.get('fonte') === 'obs' ? 'obs' : 'mic',   // 'obs' lê o volume pelo OBS WebSocket
+  obsPorta: params.get('obsPorta') || '4455',
+  obsSenha: params.get('obsSenha') || '',
+  obsEntrada: params.get('obsEntrada') || ''
+};
+
+/* ============ 2) AVATARES: pasta ./assets/<id>/ com um PNG por pose ============
+   Poses possíveis: parado (olhos abertos, boca fechada), piscando (olhos fechados, boca fechada),
+   falando (olhos abertos, boca aberta), falando-piscando (olhos fechados, boca aberta).
+   Se uma pose não existir, a próxima da lista de ALTERNATIVAS é usada. */
+const AVATARES = {
+  'cenoura':         { nome: 'Cenoura fofa',    poses: ['piscando', 'falando', 'falando-piscando'] },
+  'batata-samurai':  { nome: 'Batata samurai',  poses: ['parado'] },
+  'cenoura-samurai': { nome: 'Cenoura samurai', poses: ['parado'] },
+  'milho':           { nome: 'Milho',           poses: ['parado'] },
+  'brocolis':        { nome: 'Brócolis',        poses: ['parado'] },
+  'tomate':          { nome: 'Tomate',          poses: ['parado'] }
+};
+const ALTERNATIVAS = {
+  'parado':           ['parado', 'piscando', 'falando'],
+  'piscando':         ['piscando', 'parado', 'falando-piscando'],
+  'falando':          ['falando', 'parado', 'piscando'],
+  'falando-piscando': ['falando-piscando', 'falando', 'piscando', 'parado']
+};
+
+/* ============ 3) ESTADO E RENDERIZAÇÃO (só mexe no DOM quando algo muda) ============ */
+const estado = { falando: false, piscando: false };
+let poses = {}, poseAtual = null, ultimoPulo = 0;
+
+function aviso(texto) {
+  console.warn('[Batata Tuber]', texto);                  // discreto: nada aparece na tela do OBS
+  if (config.debug) $('status').textContent = texto;
+}
+
+function montarAvatar(id) {
+  if (!AVATARES[id]) id = Object.keys(AVATARES)[0];
+  config.avatar = id;
+  $('poses').innerHTML = '';
+  poses = {}; poseAtual = null;
+  for (const nome of AVATARES[id].poses) {                // todas as imagens entram no DOM de uma vez (pré-carregadas)
+    const img = new Image();
+    img.className = 'pose'; img.alt = '';
+    img.onerror = () => aviso('imagem não encontrada: ' + img.src);   // ajuda a achar caminho errado
+    img.src = `./assets/${id}/${nome}.png`;
+    $('poses').appendChild(img);
+    poses[nome] = img;
+  }
+  atualizarPose();
+}
+
+function atualizarPose() {
+  const desejada = estado.falando ? (estado.piscando ? 'falando-piscando' : 'falando')
+                                  : (estado.piscando ? 'piscando' : 'parado');
+  const nome = ALTERNATIVAS[desejada].find((n) => poses[n]);
+  if (!nome || nome === poseAtual) return;
+  if (poseAtual) poses[poseAtual].classList.remove('ativa');
+  poses[nome].classList.add('ativa');
+  poseAtual = nome;
+}
+
+function pular() {
+  const el = $('pular');
+  el.classList.remove('pulando'); void el.offsetWidth;     // reinicia a animação CSS
+  el.classList.add('pulando');
+}
+$('pular').addEventListener('animationend', () => $('pular').classList.remove('pulando'));
+
+function definirFalando(valor, agora) {
+  if (valor === estado.falando) return;
+  estado.falando = valor;
+  $('poses').classList.toggle('falando', valor);
+  if (valor && config.pulo && agora - ultimoPulo > 600) { ultimoPulo = agora; pular(); }
+  atualizarPose();
+}
+
+/* ============ 4) VIDA: piscar e virar a cabeça (timers, sem custo por quadro) ============ */
+function agendar(fn, min, max) {
+  setTimeout(() => { fn(); agendar(fn, min, max); }, min + Math.random() * (max - min));
+}
+function piscar() {
+  estado.piscando = true; atualizarPose();
+  setTimeout(() => { estado.piscando = false; atualizarPose(); }, 140);
+  if (Math.random() < 0.2) setTimeout(piscar, 320);        // às vezes pisca duas vezes
+}
+function virarCabeca() {
+  const lado = Math.random() < 0.5 ? -1 : 1, forca = 0.4 + Math.random() * 0.6;
+  const raiz = document.documentElement.style;
+  raiz.setProperty('--giro', `${lado * forca * 5}deg`);
+  raiz.setProperty('--deslize', `${lado * forca * 2}vh`);
+  setTimeout(() => { raiz.setProperty('--giro', '0deg'); raiz.setProperty('--deslize', '0vh'); }, 1500 + Math.random() * 1500);
+}
+
+/* ============ 5) ÁUDIO: duas fontes com os mesmos métodos (iniciar e nivel, de 0 a 100) ============ */
+class MicrofoneAnalisador {
+  async iniciar() {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this.nome = stream.getAudioTracks()[0]?.label || 'microfone padrão';
+    this.ctx = new AudioContext();
+    this.ctx.resume();
+    this.analisador = this.ctx.createAnalyser();
+    this.analisador.fftSize = 1024;
+    this.ctx.createMediaStreamSource(stream).connect(this.analisador);
+    this.buffer = new Float32Array(this.analisador.fftSize);
+    addEventListener('click', () => this.ctx.resume());     // alguns navegadores só liberam o áudio após um clique
+  }
+  nivel() {
+    this.analisador.getFloatTimeDomainData(this.buffer);
+    let soma = 0;
+    for (const v of this.buffer) soma += v * v;
+    const db = 20 * Math.log10(Math.sqrt(soma / this.buffer.length) || 1e-8);
+    return Math.min(100, Math.max(0, ((db + 60) / 50) * 100));   // -60 dB = 0, -10 dB = 100
+  }
+}
+
+/* No OBS a Browser Source não libera o microfone; o OBS WebSocket (v5) entrega o volume sem permissão. */
+class ObsAudio {
+  constructor(cfg) { this.cfg = cfg; this.valor = 0; this.conectado = false; }
+  async hash(texto) {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+    return btoa(String.fromCharCode(...new Uint8Array(h)));
+  }
+  iniciar() {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${this.cfg.obsPorta}`);
+      ws.onclose = (ev) => {
+        if (!this.conectado) reject(new Error(ev.code === 4009 ? 'senha do WebSocket incorreta' : 'não consegui conectar ao OBS'));
+        else this.valor = 0;
+      };
+      ws.onmessage = async (msg) => {
+        const { op, d } = JSON.parse(msg.data);
+        if (op === 0) {                                      // Hello
+          const id = { rpcVersion: 1, eventSubscriptions: 1 << 16 };   // só medidores de volume
+          if (d.authentication) {
+            const segredo = await this.hash(this.cfg.obsSenha + d.authentication.salt);
+            id.authentication = await this.hash(segredo + d.authentication.challenge);
+          }
+          ws.send(JSON.stringify({ op: 1, d: id }));
+        } else if (op === 2) { this.conectado = true; resolve(); }
+        else if (op === 5 && d.eventType === 'InputVolumeMeters') this.ler(d.eventData.inputs);
+      };
+    });
+  }
+  ler(inputs) {
+    const entrada = inputs.find((i) => i.inputName === this.cfg.obsEntrada);
+    if (!entrada) {
+      if (!this.avisou) { this.avisou = true; aviso(`Fonte "${this.cfg.obsEntrada}" não achada. No OBS: ` + inputs.map((i) => i.inputName).join(' | ')); }
+      return;
+    }
+    const mag = Math.max(0, ...entrada.inputLevelsMul.map((c) => c[0]));
+    const db = 20 * Math.log10(mag || 1e-8);
+    this.valor = Math.min(100, Math.max(0, ((db + 60) / 50) * 100));
+  }
+  nivel() { return this.valor; }
+}
+
+let fonte = null;
+async function ligarAudio() {
+  if (fonte) { if (fonte.ctx) fonte.ctx.resume(); return; }   // já ligado: só destrava o áudio se estiver pausado
+  try {
+    const nova = config.fonte === 'obs' ? new ObsAudio(config) : new MicrofoneAnalisador();
+    await nova.iniciar();
+    fonte = nova;   // só vale depois de pronta (antes disso ainda não existe volume para ler)
+    if (config.debug) $('status').textContent = 'Ouvindo: ' + (fonte.nome || 'OBS') + '. Fale e veja a barra.';
+  } catch (err) {
+    fonte = null;
+    aviso('áudio indisponível: ' + err.message);          // falha silenciosa: a batata continua viva
+  }
+}
+
+/* ============ 6) LOOP PRINCIPAL ============ */
+let ultimaVoz = 0;
+function loop(agora) {
+  requestAnimationFrame(loop);   // agenda o próximo quadro primeiro: um erro não derruba mais o loop
+  const nivel = fonte ? fonte.nivel() : 0;
+  const limite = config.sensibilidade;
+  if (nivel > limite) ultimaVoz = agora;
+  definirFalando(nivel > limite || (estado.falando && agora - ultimaVoz < 120), agora);   // 120 ms de "respiro" evita tremida
+  if (config.debug) {
+    $('nivel').style.width = nivel + '%';
+    $('nivel').classList.toggle('acima', nivel > limite);
+    $('limiar').style.left = limite + '%';
+    if (fonte && fonte.ctx && fonte.ctx.state === 'suspended')   // o navegador só libera o áudio depois de um clique
+      $('status').textContent = 'O navegador pausou o áudio: clique em qualquer lugar da página.';
+  }
+}
+
+/* ============ 7) PAINEL DE DEBUG (só com ?debug=true) ============ */
+function iniciarDebug() {
+  $('debug').hidden = false;
+  const mostrar = () => { $('sens').value = config.sensibilidade; $('sensVal').textContent = config.sensibilidade; };
+  mostrar();
+  $('sens').addEventListener('input', (e) => { config.sensibilidade = Number(e.target.value); mostrar(); });
+  for (const [id, a] of Object.entries(AVATARES)) $('avatarSel').add(new Option(a.nome, id));
+  $('avatarSel').value = config.avatar;
+  $('avatarSel').addEventListener('change', (e) => montarAvatar(e.target.value));
+  $('puloChk').checked = config.pulo;
+  $('puloChk').addEventListener('change', (e) => { config.pulo = e.target.checked; });
+  $('btnMic').addEventListener('click', ligarAudio);
+  $('btnUrl').addEventListener('click', async () => {
+    const q = new URLSearchParams({ avatar: config.avatar, sensibilidade: config.sensibilidade, pulo: config.pulo, debug: 'false' });   // a URL do OBS já esconde o painel
+    if (config.fonte === 'obs') {
+      q.set('fonte', 'obs'); q.set('obsPorta', config.obsPorta); q.set('obsEntrada', config.obsEntrada);
+      if (config.obsSenha) q.set('obsSenha', config.obsSenha);   // atenção: a senha fica visível na URL
+    }
+    const url = location.href.split(/[?#]/)[0] + '?' + q;
+    try { await navigator.clipboard.writeText(url); $('status').textContent = 'URL copiada! Cole no OBS.'; }
+    catch (e) { $('status').textContent = url; }
+  });
+}
+
+/* ============ INÍCIO ============ */
+montarAvatar(config.avatar);
+if (config.debug) iniciarDebug();
+agendar(piscar, 2000, 6000);
+agendar(virarCabeca, 5000, 10000);
+ligarAudio();
+requestAnimationFrame(loop);

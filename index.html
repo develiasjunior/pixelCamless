@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Batata Tuber</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <!-- Camadas: virar (cabeça) > respirar (CSS contínuo) > pular (CSS ao começar a falar) > poses (imagens) -->
+  <div id="virar"><div id="respirar"><div id="pular"><div id="poses"></div></div></div></div>
+
+  <!-- Painel de calibragem: só aparece com ?debug=true -->
+  <aside id="debug" hidden>
+    <strong>Calibragem</strong>
+    <button id="btnMic" type="button">Ligar microfone</button>
+    <div id="medidor"><div id="nivel"></div><div id="limiar"></div></div>
+    <label>Sensibilidade (volume mínimo): <b id="sensVal"></b>
+      <input id="sens" type="range" min="0" max="100" style="width:100%">
+    </label>
+    <label>Avatar <select id="avatarSel"></select></label>
+    <label><input id="puloChk" type="checkbox"> Pulo ao começar a falar</label>
+    <button id="btnUrl" type="button">Copiar URL para o OBS</button>
+    <p id="status"></p>
+  </aside>
+
+  <script src="./script.js"></script>
+</body>
+</html>
