@@ -23,7 +23,7 @@ const config = {
    Se uma pose não existir, a próxima da lista de ALTERNATIVAS é usada. */
 const AVATARES = {
   'cenoura':         { nome: 'Cenoura fofa',    poses: ['piscando', 'falando', 'falando-piscando'] },
-  'batata-samurai':  { nome: 'Batata samurai',  poses: ['parado'] },
+  'batata-samurai':  { nome: 'Batata samurai',  poses: ['parado', 'piscando', 'falando'] },
   'cenoura-samurai': { nome: 'Cenoura samurai', poses: ['parado'] },
   'milho':           { nome: 'Milho',           poses: ['parado'] },
   'brocolis':        { nome: 'Brócolis',        poses: ['parado'] },
@@ -222,6 +222,13 @@ function iniciarDebug() {
 }
 
 /* ============ INÍCIO ============ */
+// ?fundo=verde (ou azul, magenta, ou um código como 00b140): fundo de cor para usar Chroma Key no OBS.
+// Sem esse parâmetro o fundo continua transparente.
+const fundo = params.get('fundo');
+if (fundo) {
+  const cores = { verde: '#00b140', azul: '#0047bb', magenta: '#ff00ff' };
+  document.body.style.background = cores[fundo] || (/^[0-9a-f]{6}$/i.test(fundo) ? '#' + fundo : fundo);
+}
 montarAvatar(config.avatar);
 if (config.debug) iniciarDebug();
 agendar(piscar, 2000, 6000);
